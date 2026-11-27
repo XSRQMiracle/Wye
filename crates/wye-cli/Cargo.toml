@@ -6,13 +6,18 @@ edition.workspace = true
 rust-version.workspace = true
 license.workspace = true
 
+[lib]
+name = "wye_cli"
+path = "src/lib.rs"
+
 [[bin]]
 name = "wye"
 path = "src/main.rs"
 
 [dependencies]
-wye-platform.workspace = true
+wye-platform = { workspace = true, features = ["serde"] }
 wye-core.workspace = true
+serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 wye-mac.workspace = true
