@@ -3,6 +3,7 @@
 use crate::align::AlignPolicy;
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
+use std::path::{Path, PathBuf};
 
 pub const SETTINGS_VERSION: u32 = 1;
 pub const APP_ID: &str = "io.github.xsrqmiracle.wye";
@@ -108,9 +109,129 @@ impl Default for DeviceSettings {
     }
 }
 
+/// How [`load`] obtained the settings it returned.
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub enum LoadOutcome {
+    /// The file was read and parsed.
+    Loaded,
+    /// There was no file (first start); defaults are used.
+    Missing,
+    /// The file could not be parsed; it was renamed to `backup` and defaults are used.
+    Recovered { backup: PathBuf },
+    /// The file exists but could not be read (permissions, I/O error); defaults are used and
+    /// the file is left untouched.
+    Unreadable(String),
+}
+
+/// Path of the backup a corrupt settings file is renamed to (`settings.json.bad`).
+pub fn backup_path(path: &Path) -> PathBuf {
+    let mut name = path.file_name().unwrap_or_default().to_os_string();
+    name.push(".bad");
+    path.with_file_name(name)
+}
+
+/// Reads the settings file. Never fails: a missing file yields defaults; a file that cannot be
+/// parsed is renamed to `<name>.bad` (replacing an older backup) and defaults are used.
+pub fn load(path: &Path) -> (Settings, LoadOutcome) {
+    let text = match std::fs::read(path) {
+        Ok(t) => t,
+        Err(e) if e.kind() == std::io::ErrorKind::NotFound => {
+            return (Settings::default(), LoadOutcome::Missing)
+        }
+        Err(e) => return (Settings::default(), LoadOutcome::Unreadable(e.to_string())),
+    };
+    match serde_json::from_slice::<Settings>(&text) {
+        Ok(s) => (s, LoadOutcome::Loaded),
+        Err(_) => {
+            let backup = backup_path(path);
+            match std::fs::rename(path, &backup) {
+                Ok(()) => (Settings::default(), LoadOutcome::Recovered { backup }),
+                Err(e) => (Settings::default(), LoadOutcome::Unreadable(e.to_string())),
+            }
+        }
+    }
+}
+
+/// Writes the settings atomically: the JSON goes to `<name>.tmp` in the same directory, is
+/// flushed to disk and then renamed over the target, so a crash never leaves a half-written
+/// file. Creates the parent directory if needed.
+pub fn save(settings: &Settings, path: &Path) -> std::io::Result<()> {
+    use std::io::Write;
+    if let Some(dir) = path.parent() {
+        if !dir.as_os_str().is_empty() {
+            std::fs::create_dir_all(dir)?;
+        }
+    }
+    let mut tmp_name = path.file_name().unwrap_or_default().to_os_string();
+    tmp_name.push(".tmp");
+    let tmp = path.with_file_name(tmp_name);
+    let json = serde_json::to_vec_pretty(settings).map_err(std::io::Error::other)?;
+    {
+        let mut f = std::fs::File::create(&tmp)?;
+        f.write_all(&json)?;
+        f.sync_all()?;
+    }
+    std::fs::rename(&tmp, path)
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    fn temp_dir(tag: &str) -> PathBuf {
+        let d = std::env::temp_dir().join(format!(
+            "wye-settings-{tag}-{}-{:?}",
+            std::process::id(),
+            std::thread::current().id()
+        ));
+        let _ = std::fs::remove_dir_all(&d);
+        d
+    }
+
+    #[test]
+    fn save_then_load_roundtrip() {
+        let dir = temp_dir("rt");
+        let path = dir.join("nested").join("settings.json");
+        let mut s = Settings {
+            high_quality: true,
+            ..Default::default()
+        };
+        s.devices.insert("a".into(), DeviceSettings::default());
+        save(&s, &path).unwrap();
+        assert!(!path.with_file_name("settings.json.tmp").exists());
+        let (back, outcome) = load(&path);
+        assert_eq!(outcome, LoadOutcome::Loaded);
+        assert_eq!(back, s);
+        let _ = std::fs::remove_dir_all(&dir);
+    }
+
+    #[test]
+    fn missing_file_gives_defaults() {
+        let dir = temp_dir("missing");
+        let (s, outcome) = load(&dir.join("settings.json"));
+        assert_eq!(outcome, LoadOutcome::Missing);
+        assert_eq!(s, Settings::default());
+    }
+
+    #[test]
+    fn corrupt_file_is_backed_up_and_defaults_used() {
+        let dir = temp_dir("corrupt");
+        std::fs::create_dir_all(&dir).unwrap();
+        let path = dir.join("settings.json");
+        std::fs::write(&path, b"{ not json").unwrap();
+        let (s, outcome) = load(&path);
+        assert_eq!(s, Settings::default());
+        let backup = dir.join("settings.json.bad");
+        assert_eq!(
+            outcome,
+            LoadOutcome::Recovered {
+                backup: backup.clone()
+            }
+        );
+        assert!(!path.exists());
+        assert_eq!(std::fs::read(&backup).unwrap(), b"{ not json");
+        let _ = std::fs::remove_dir_all(&dir);
+    }
     #[test]
     fn roundtrip_and_forward_compat() {
         let mut s = Settings::default();

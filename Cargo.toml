@@ -1,6 +1,6 @@
 [workspace]
 resolver = "2"
-members = ["crates/wye-platform", "crates/wye-core", "crates/wye-mac", "crates/wye-win", "crates/wye-cli"]
+members = ["crates/wye-platform", "crates/wye-core", "crates/wye-mac", "crates/wye-win", "crates/wye-cli", "crates/wye-app"]
 exclude = ["experiments"]
 
 [workspace.package]
@@ -11,6 +11,7 @@ license = "GPL-3.0-or-later"
 repository = "https://github.com/XSRQMiracle/Wye"
 
 [workspace.dependencies]
+wye-cli = { path = "crates/wye-cli" }
 wye-platform = { path = "crates/wye-platform" }
 wye-core = { path = "crates/wye-core" }
 wye-mac = { path = "crates/wye-mac" }
@@ -34,3 +35,11 @@ opt-level = 3
 [profile.release]
 lto = "thin"
 codegen-units = 1
+
+# The clock simulations drive every render callback, including the gain and ring loops.
+[profile.test.package.wye-core]
+opt-level = 3
+
+# Rust 1.95 can misalign the Mach-O string table when stripping host proc-macros.
+[profile.release.build-override]
+strip = false

@@ -1,0 +1,7 @@
+{
+  "bundle": {
+    "windows": {
+      "signCommand": "trusted-signing-cli -e https://<REGION>.codesigning.azure.net -a <ACCOUNT> -c <CERTIFICATE_PROFILE> -d Wye %1"
+    }
+  }
+}

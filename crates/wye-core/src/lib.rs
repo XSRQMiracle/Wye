@@ -22,6 +22,8 @@ pub mod pipeline;
 pub mod resample;
 pub mod settings;
 pub mod stats;
+#[cfg(any(test, feature = "testing"))]
+pub mod testing;
 
 /// Unit tests run under an allocator that flags any (de)allocation made inside
 /// `assert_no_alloc`, so real-time code paths can be proven allocation-free.
@@ -53,6 +55,8 @@ pub(crate) mod test_alloc {
 pub enum Error {
     #[error(transparent)]
     Platform(#[from] wye_platform::PlatformError),
+    #[error("engine: {0}")]
+    Engine(#[from] std::io::Error),
     #[error("settings: {0}")]
     Settings(String),
 }

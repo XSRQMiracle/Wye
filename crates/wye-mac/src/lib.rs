@@ -211,6 +211,14 @@ mod platform {
             }
         }
 
+        fn set_show_virtual(&self, show: bool) {
+            MacPlatform::set_show_virtual(self, show);
+        }
+
+        fn output_linear_gain(&self, id: &DeviceId) -> Option<f32> {
+            volume::linear_gain(find(id).ok()?)
+        }
+
         fn output_devices(&self) -> Result<Vec<DeviceInfo>, PlatformError> {
             Ok(devices::output_devices(self.show_virtual())
                 .into_iter()
@@ -270,13 +278,19 @@ mod platform {
             cfg: CaptureConfig,
             handler: Box<dyn CaptureHandler>,
         ) -> Result<Box<dyn Stream>, PlatformError> {
-            match tap::open_capture(&self.shared, cfg, handler) {
-                Ok((s, probe)) => {
-                    *self.last_probe.lock().unwrap_or_else(|e| e.into_inner()) = Some(probe);
-                    Ok(s)
-                }
-                Err(e) => Err(e),
+            let (stream, probe) = tap::open_capture(&self.shared, cfg, handler)?;
+            let denied = probe.denied;
+            tracing::info!(
+                st1 = probe.st1,
+                st2 = probe.st2,
+                denied,
+                "Core Audio capture permission probe"
+            );
+            *self.last_probe.lock().unwrap_or_else(|e| e.into_inner()) = Some(probe);
+            if denied {
+                return Err(PlatformError::PermissionDenied);
             }
+            Ok(stream)
         }
 
         fn open_output(

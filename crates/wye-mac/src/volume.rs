@@ -51,6 +51,13 @@ pub fn scalar(dev: AudioObjectID) -> Option<f32> {
     )
 }
 
+pub fn linear_gain(dev: AudioObjectID) -> Option<f32> {
+    let [main, left, right] = ELEMENTS.map(|el| {
+        read_f32(dev, kAudioDevicePropertyVolumeDecibels, el).map(|db| 10.0_f32.powf(db / 20.0))
+    });
+    combine_scalar(main, left, right)
+}
+
 pub fn muted(dev: AudioObjectID) -> Option<bool> {
     combine_mute(
         read_u32(dev, kAudioDevicePropertyMute, ELEMENT_MAIN),

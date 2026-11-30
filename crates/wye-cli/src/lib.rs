@@ -3,12 +3,15 @@
 //!
 //! ```text
 //! wye devices [--json]
-//! wye run [--to <id>,<id>…] [--policy auto|prefer_reference|prefer_takeover] [--offset <id>=<ms>] [--secs N]
+//! wye run [--to <id>,<id>…] [--policy auto|prefer_reference|prefer_takeover] [--offset <id>=<ms>] [--secs N] [--no-follow-system-volume]
 //! wye calibrate <id>|--all
 //! wye settings [--path]
 //! ```
 //!
-//! Exit codes: 0 success, 1 runtime error, 2 usage error or command not available yet.
+//! Exit codes: 0 success, 1 runtime error, 2 usage error.
+
+mod audio;
+mod fake;
 
 use std::io::Write;
 use std::sync::Arc;
@@ -17,9 +20,9 @@ use wye_core::settings::{self, Settings};
 use wye_platform::{DeviceInfo, DeviceMode, Platform, PlatformError, Transport};
 
 const USAGE: &str = "usage:
-  wye devices [--json]
-  wye run [--to <id>,<id>...] [--policy auto|prefer_reference|prefer_takeover] [--offset <id>=<ms>] [--secs N]
-  wye calibrate <id>|--all
+  wye [--fake] devices [--json]
+  wye [--fake] run [--to <id>,<id>...] [--policy auto|prefer_reference|prefer_takeover] [--offset <id>=<ms>] [--secs N] [--no-follow-system-volume]
+  wye [--fake] calibrate <id>|--all
   wye settings [--path]";
 
 /// Creates the platform adapter of the current OS.
@@ -40,18 +43,62 @@ pub fn native_platform() -> Result<Arc<dyn Platform>, PlatformError> {
     }
 }
 
-/// Runs one CLI command. `args` are the arguments after the program name (and after `--cli`
-/// when started through the app). Returns the process exit code.
+/// Entry point shared by the standalone binary and the app's `--cli` mode.
+pub fn main_entry(args: Vec<String>) -> i32 {
+    if args.first().is_some_and(|s| s == "--fake") {
+        return run_fake(&args[1..]);
+    }
+    match native_platform() {
+        Ok(platform) => run(args, platform),
+        Err(e) => {
+            eprintln!("wye: {e}");
+            1
+        }
+    }
+}
+
+/// Runs a command with an injected audio platform.
 pub fn run(args: Vec<String>, platform: Arc<dyn Platform>) -> i32 {
+    if args.first().is_some_and(|s| s == "--fake") {
+        return run_fake(&args[1..]);
+    }
+    let Some(path) = settings::default_path() else {
+        eprintln!("wye: cannot determine the settings location");
+        return 1;
+    };
+    dispatch(&args, platform, &path, false)
+}
+
+fn run_fake(args: &[String]) -> i32 {
+    let directory = match tempfile::tempdir() {
+        Ok(dir) => dir,
+        Err(e) => {
+            eprintln!("wye: {e}");
+            return 1;
+        }
+    };
+    let host = fake::Audio::start();
+    dispatch(
+        args,
+        host.platform.clone(),
+        &directory.path().join("settings.json"),
+        true,
+    )
+}
+
+fn dispatch(
+    args: &[String],
+    platform: Arc<dyn Platform>,
+    path: &std::path::Path,
+    fake: bool,
+) -> i32 {
     let stdout = std::io::stdout();
     let mut out = stdout.lock();
     let r = match args.first().map(String::as_str) {
         Some("devices") => devices(&args[1..], platform.as_ref(), &mut out),
-        Some("settings") => settings_cmd(&args[1..], &mut out),
-        Some(cmd @ ("run" | "calibrate")) => {
-            eprintln!("wye: `{cmd}` is not implemented yet");
-            return 2;
-        }
+        Some("settings") => settings_cmd(&args[1..], path, &mut out),
+        Some("run") => audio::run(&args[1..], platform, path, fake, &mut out),
+        Some("calibrate") => audio::calibrate(&args[1..], platform, path, fake, &mut out),
         Some("-h" | "--help" | "help") => {
             let _ = writeln!(out, "{USAGE}");
             return 0;
@@ -163,7 +210,7 @@ fn devices(args: &[String], platform: &dyn Platform, out: &mut dyn Write) -> Cmd
     Ok(0)
 }
 
-fn settings_cmd(args: &[String], out: &mut dyn Write) -> CmdResult {
+fn settings_cmd(args: &[String], path: &std::path::Path, out: &mut dyn Write) -> CmdResult {
     let mut path_only = false;
     for a in args {
         match a.as_str() {
@@ -171,25 +218,21 @@ fn settings_cmd(args: &[String], out: &mut dyn Write) -> CmdResult {
             other => return usage_error(&format!("unknown option `{other}`")),
         }
     }
-    let Some(path) = settings::default_path() else {
-        eprintln!("wye: cannot determine the settings location (HOME/APPDATA not set)");
-        return Ok(1);
-    };
     if path_only {
         writeln!(out, "{}", path.display())?;
         return Ok(0);
     }
-    let settings = load_settings(&path)?;
+    let settings = load_settings(path)?;
     writeln!(out, "{}", serde_json::to_string_pretty(&settings)?)?;
     Ok(0)
 }
 
 /// Reads the settings file; a missing file yields the defaults.
 fn load_settings(path: &std::path::Path) -> Result<Settings, Box<dyn std::error::Error>> {
-    match std::fs::read(path) {
-        Ok(bytes) => Ok(serde_json::from_slice(&bytes)?),
-        Err(e) if e.kind() == std::io::ErrorKind::NotFound => Ok(Settings::default()),
-        Err(e) => Err(e.into()),
+    let (settings, outcome) = settings::load(path);
+    match outcome {
+        settings::LoadOutcome::Unreadable(e) => Err(e.into()),
+        _ => Ok(settings),
     }
 }
 
@@ -227,13 +270,29 @@ mod tests {
     #[test]
     fn unknown_option_is_usage_error() {
         let mut out = Vec::new();
-        assert_eq!(settings_cmd(&["--bogus".into()], &mut out).unwrap(), 2);
+        assert_eq!(
+            settings_cmd(
+                &["--bogus".into()],
+                std::path::Path::new("settings.json"),
+                &mut out
+            )
+            .unwrap(),
+            2
+        );
     }
 
     #[test]
     fn settings_path_prints_one_line() {
         let mut out = Vec::new();
-        assert_eq!(settings_cmd(&["--path".into()], &mut out).unwrap(), 0);
+        assert_eq!(
+            settings_cmd(
+                &["--path".into()],
+                std::path::Path::new("settings.json"),
+                &mut out
+            )
+            .unwrap(),
+            0
+        );
         let s = String::from_utf8(out).unwrap();
         assert!(s.trim_end().ends_with("settings.json"), "{s}");
         assert_eq!(s.lines().count(), 1);

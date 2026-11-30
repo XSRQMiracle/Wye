@@ -4,16 +4,19 @@
 
 ## 系统要求与可用性
 
-同频目前处于开发中，尚未发布安装包。当前可以从源码查询音频设备和设置。菜单栏播放与校准仍在开发，后面的安装和使用说明供打包版本使用。
+Mac 菜单栏应用和命令行工具均可从源码构建。项目尚未公开发布安装包。
 
 Mac 版要求 macOS 14.4 或更新版本，使用系统自带的音频录制功能，无需安装虚拟声卡。开发测试面向 macOS 26 和 27。Windows 版面向 Windows 10 2004 及更新版本和 Windows 11，仍待真机验证。
 
-在仓库根目录运行：
+在仓库根目录可以查询设备、读取设置路径，或用模拟设备试播。
 
 ```sh
 cargo run -p wye-cli -- devices --json
 cargo run -p wye-cli -- settings --path
+cargo run -p wye-cli -- --fake run --secs 5
 ```
+
+配备 Rust 1.95、Node.js 22 和 Tauri CLI 2.12.6 的开发机可在仓库根目录运行 `scripts/build-macos.sh --identity - --no-universal`，构建本机版应用与磁盘映像。自行分发时可用固定签名证书，脚本参数见 `scripts/build-macos.sh --help`。
 
 ## 在 Mac 上安装
 

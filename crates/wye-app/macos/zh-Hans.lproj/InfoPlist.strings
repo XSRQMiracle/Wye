@@ -1,0 +1,3 @@
+/* 权限提示（简体中文）。 */
+"NSAudioCaptureUsageDescription" = "同频需要录制系统音频，才能把电脑正在播放的声音同步送到你选的其它设备。";
+"NSMicrophoneUsageDescription" = "同频只在你点击「校准」时短暂使用麦克风，用来测量每个设备的声音延迟。";

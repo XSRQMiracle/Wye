@@ -1,0 +1,35 @@
+[package]
+name = "wye-app"
+description = "Wye menu-bar / tray application (Tauri shell around wye-core)"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+default-run = "wye-app"
+
+[[bin]]
+name = "wye-app"
+path = "src/main.rs"
+
+[build-dependencies]
+tauri-build = { version = "=2.7.6", features = [] }
+
+[dependencies]
+wye-core.workspace = true
+wye-cli.workspace = true
+tauri = { version = "=2.12.7", features = ["tray-icon", "macos-private-api"] }
+tauri-plugin-positioner = { version = "2.4.0", features = ["tray-icon"] }
+tauri-plugin-single-instance = "2.5.5"
+serde.workspace = true
+serde_json.workspace = true
+sys-locale = "0.3"
+tracing = "0.1"
+tracing-subscriber = { version = "0.3", default-features = false, features = ["fmt", "std", "tracing-log"] }
+tracing-appender = "0.2"
+
+[target.'cfg(target_os = "macos")'.dependencies]
+objc2-service-management = { version = "0.3.2", default-features = false, features = ["std", "SMAppService", "objc2", "objc2-foundation"] }
+objc2-foundation = { version = "0.3.2", default-features = false, features = ["std", "NSError"] }
+
+[target.'cfg(windows)'.dependencies]
+tauri-plugin-autostart = "2.7.0"

@@ -129,6 +129,7 @@ pub const kAudioDevicePropertyDeviceHasChanged: u32 = fcc(b"diff");
 pub const kAudioDevicePropertyDataSource: u32 = fcc(b"ssrc");
 pub const kAudioDevicePropertyIOStoppedAbnormally: u32 = fcc(b"stpd");
 pub const kAudioDevicePropertyDeviceIsRunningSomewhere: u32 = fcc(b"gone");
+pub const kAudioDevicePropertyVolumeDecibels: u32 = fcc(b"vold");
 pub const kAudioDevicePropertyVolumeScalar: u32 = fcc(b"volm");
 pub const kAudioDevicePropertyMute: u32 = fcc(b"mute");
 // Streams

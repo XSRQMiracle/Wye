@@ -298,6 +298,16 @@ pub trait WatchGuard: Send {}
 /// The platform adapter. One instance per process, created by the app at startup.
 pub trait Platform: Send + Sync + 'static {
     fn capabilities(&self) -> Capabilities;
+    /// Include virtual audio devices in subsequent enumerations when supported.
+    fn set_show_virtual(&self, _show: bool) {}
+    /// Whether captured samples already include the default endpoint's volume.
+    fn capture_follows_system_volume(&self) -> bool {
+        false
+    }
+    /// Linear amplitude gain corresponding to the current hardware volume in decibels.
+    fn output_linear_gain(&self, _id: &DeviceId) -> Option<f32> {
+        None
+    }
     /// Output devices usable by Wye (filters out aggregate/virtual helper devices that Wye itself
     /// creates, devices without output channels, and hidden devices).
     fn output_devices(&self) -> Result<Vec<DeviceInfo>, PlatformError>;

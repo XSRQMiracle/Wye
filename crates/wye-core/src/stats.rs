@@ -1,6 +1,6 @@
 //! Lock-free statistics shared from real-time callbacks to the control/UI thread.
 
-use std::sync::atomic::{AtomicU64, Ordering};
+use std::sync::atomic::{AtomicBool, AtomicU64, Ordering};
 
 /// f64 stored as bits in an AtomicU64 (Relaxed is enough: values are independent gauges).
 #[derive(Default)]
@@ -37,10 +37,12 @@ pub struct DeviceStats {
 
 #[derive(Default)]
 pub struct CaptureStats {
+    /// The latest timestamp came from the callback clock rather than the device.
+    pub callback_clock: AtomicBool,
     pub callbacks: AtomicU64,
     pub frames: AtomicU64,
     pub last_callback_host_ns: AtomicU64,
-    /// Frames dropped because a device ring was full (per callback, any device).
+    /// Device blocks dropped because their ring was full (one per affected slot).
     pub overflows: AtomicU64,
     pub discontinuities: AtomicU64,
     /// Peak |sample| of the last second (for "is anything playing" and permission inference).

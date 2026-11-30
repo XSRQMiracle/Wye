@@ -252,6 +252,14 @@ pub(crate) fn endpoint_volume(device: &IMMDevice) -> Option<(f32, bool)> {
     }
 }
 
+pub(crate) fn endpoint_gain(device: &IMMDevice) -> Option<f32> {
+    // The endpoint reports dB relative to its maximum level.
+    unsafe {
+        let volume: IAudioEndpointVolume = device.Activate(CLSCTX_ALL, None).ok()?;
+        Some(10.0_f32.powf(volume.GetMasterVolumeLevel().ok()? / 20.0))
+    }
+}
+
 /// Containers of Bluetooth render endpoints in any state (a paired headset whose output is
 /// currently inactive still shares its container with its hands-free microphone).
 pub(crate) fn bluetooth_output_groups(en: &IMMDeviceEnumerator) -> Vec<String> {

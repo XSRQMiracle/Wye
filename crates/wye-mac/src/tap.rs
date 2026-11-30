@@ -424,10 +424,6 @@ pub fn open_capture(
         block_frames: block,
         open_time: t0.elapsed(),
     };
-    if denied {
-        drop(stream);
-        return Err(PlatformError::PermissionDenied);
-    }
     Ok((Box::new(stream), probe))
 }
 

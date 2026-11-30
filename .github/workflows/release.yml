@@ -1,0 +1,131 @@
+# Build, sign and package Wye for macOS when a version tag is pushed, and attach
+# the assets to a DRAFT GitHub release (publish it by hand after checking it).
+#
+# Signing, in order of preference, depending on which repository secrets exist:
+#   Developer ID + notarization
+#     APPLE_CERTIFICATE           base64 of the Developer ID Application .p12
+#     APPLE_CERTIFICATE_PASSWORD  its password
+#     APPLE_SIGNING_IDENTITY      "Developer ID Application: <Name> (<TEAMID>)"
+#     APPLE_API_KEY               App Store Connect API key id
+#     APPLE_API_ISSUER            App Store Connect issuer id
+#     APPLE_API_KEY_P8            contents of AuthKey_<id>.p8
+#   Fixed self-signed certificate (scripts/gen-selfsigned-cert.sh)
+#     WYE_SIGN_P12                base64 of wye.p12
+#     WYE_SIGN_P12_PASSWORD       its password
+name: Release
+
+on:
+  push:
+    tags: ["v*"]
+
+permissions:
+  contents: write
+
+concurrency:
+  group: release-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  CARGO_TERM_COLOR: always
+  TAURI_CLI_VERSION: 2.12.6
+
+jobs:
+  macos:
+    name: macOS universal
+    runs-on: macos-26
+    timeout-minutes: 120
+    env:
+      HAS_DEVELOPER_ID: ${{ secrets.APPLE_CERTIFICATE != '' && secrets.APPLE_SIGNING_IDENTITY != '' && secrets.APPLE_API_KEY_P8 != '' }}
+      HAS_SELF_SIGNED: ${{ secrets.WYE_SIGN_P12 != '' }}
+    steps:
+      - uses: actions/checkout@v7
+
+      - name: Check that the tag matches the workspace version
+        run: |
+          VERSION=$(scripts/version.sh --check-tag "$GITHUB_REF_NAME")
+          echo "VERSION=$VERSION" >> "$GITHUB_ENV"
+          echo "Releasing Wye $VERSION"
+
+      - uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: aarch64-apple-darwin,x86_64-apple-darwin
+
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: release-universal
+
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+
+      - name: Install tauri-cli
+        run: |
+          if [ "$(cargo tauri --version 2>/dev/null | awk '{print $NF}')" != "$TAURI_CLI_VERSION" ]; then
+            cargo install tauri-cli --version "$TAURI_CLI_VERSION" --locked --force
+          fi
+          cargo tauri --version
+
+      - name: Prepare signing identity
+        env:
+          APPLE_CERTIFICATE: ${{ secrets.APPLE_CERTIFICATE }}
+          APPLE_SIGNING_IDENTITY: ${{ secrets.APPLE_SIGNING_IDENTITY }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_KEY_P8: ${{ secrets.APPLE_API_KEY_P8 }}
+          WYE_SIGN_P12: ${{ secrets.WYE_SIGN_P12 }}
+        run: |
+          DIR="$RUNNER_TEMP/signing"
+          mkdir -p "$DIR" && chmod 700 "$DIR"
+          if [ "$HAS_DEVELOPER_ID" = true ]; then
+            printf '%s' "$APPLE_CERTIFICATE" | base64 --decode > "$DIR/signing.p12"
+            printf '%s\n' "$APPLE_API_KEY_P8" > "$DIR/AuthKey_$APPLE_API_KEY.p8"
+            {
+              echo "WYE_IDENTITY=$APPLE_SIGNING_IDENTITY"
+              echo "WYE_P12=$DIR/signing.p12"
+              echo "WYE_PASSWORD_ENV=APPLE_CERTIFICATE_PASSWORD"
+              echo "APPLE_API_KEY_PATH=$DIR/AuthKey_$APPLE_API_KEY.p8"
+            } >> "$GITHUB_ENV"
+            echo "Signing with Developer ID and notarizing"
+          elif [ "$HAS_SELF_SIGNED" = true ]; then
+            printf '%s' "$WYE_SIGN_P12" | base64 --decode > "$DIR/signing.p12"
+            {
+              echo "WYE_IDENTITY=Wye Self-Signed"
+              echo "WYE_P12=$DIR/signing.p12"
+              echo "WYE_PASSWORD_ENV=WYE_SIGN_P12_PASSWORD"
+            } >> "$GITHUB_ENV"
+            echo "Signing with the fixed self-signed certificate"
+          else
+            echo "::error::Configure a Developer ID or a fixed WYE_SIGN_P12 signing identity."
+            exit 1
+          fi
+
+      - name: Build, sign and package
+        env:
+          WYE_SIGN_P12_PASSWORD: ${{ secrets.WYE_SIGN_P12_PASSWORD }}
+          APPLE_CERTIFICATE_PASSWORD: ${{ secrets.APPLE_CERTIFICATE_PASSWORD }}
+          APPLE_API_KEY: ${{ secrets.APPLE_API_KEY }}
+          APPLE_API_ISSUER: ${{ secrets.APPLE_API_ISSUER }}
+        run: |
+          ARGS=(--identity "$WYE_IDENTITY" --out dist)
+          if [ -n "${WYE_P12:-}" ]; then
+            ARGS+=(--p12 "$WYE_P12" --password-env "$WYE_PASSWORD_ENV")
+          fi
+          scripts/build-macos.sh "${ARGS[@]}"
+          cat dist/SHA256SUMS.txt
+
+      - name: Remove signing material
+        if: always()
+        run: rm -rf "$RUNNER_TEMP/signing"
+
+      - name: Create draft release
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          name: Wye ${{ env.VERSION }}
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          files: |
+            dist/Wye_${{ env.VERSION }}_macos_universal.dmg
+            dist/Wye_${{ env.VERSION }}_macos_universal.app.tar.gz
+            dist/SHA256SUMS.txt

@@ -4,9 +4,13 @@ on:
   push:
     branches: [main]
   pull_request:
+  schedule:
+    # Nightly long-running drift simulation.
+    - cron: "17 3 * * *"
+  workflow_dispatch:
 
 concurrency:
-  group: ci-${{ github.ref }}
+  group: ci-${{ github.event_name }}-${{ github.ref }}
   cancel-in-progress: true
 
 env:
@@ -16,19 +20,24 @@ env:
 jobs:
   macos:
     name: macOS (fmt, clippy, test)
+    if: github.event_name != 'schedule'
     runs-on: macos-26
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
         with:
           components: rustfmt, clippy
       - uses: Swatinem/rust-cache@v2
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
       - name: Build frontend
-        if: hashFiles('ui/package.json') != ''
         run: |
           cd ui
           npm ci
-          npm run typecheck --if-present
+          npm run typecheck
           npm run build
       - run: cargo fmt --all --check
       - run: cargo clippy --workspace --all-targets -- -D warnings
@@ -36,12 +45,61 @@ jobs:
 
   windows:
     name: Windows (core tests, adapter check)
+    if: github.event_name != 'schedule'
     runs-on: windows-latest
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
       - uses: dtolnay/rust-toolchain@1.95
         with:
           components: clippy
       - uses: Swatinem/rust-cache@v2
-      - run: cargo test -p wye-platform -p wye-core
-      - run: cargo clippy -p wye-platform -p wye-core -p wye-win --all-targets -- -D warnings
+      - uses: actions/setup-node@v7
+        with:
+          node-version: 22
+          cache: npm
+          cache-dependency-path: ui/package-lock.json
+      - name: Build frontend
+        working-directory: ui
+        run: |
+          npm ci
+          npm run build
+      - run: cargo test --locked --workspace
+      - run: cargo clippy --locked --workspace --all-targets -- -D warnings
+
+  windows-cross-check:
+    name: Windows adapter cross check (from macOS)
+    if: github.event_name != 'schedule'
+    runs-on: macos-26
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.95
+        with:
+          targets: x86_64-pc-windows-msvc
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: windows-cross
+      - run: cargo check -p wye-win -p wye-core -p wye-platform --target x86_64-pc-windows-msvc
+
+  licenses:
+    name: Dependency licenses (cargo-deny)
+    if: github.event_name != 'schedule'
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v7
+      - uses: EmbarkStudios/cargo-deny-action@v2
+        with:
+          command: check licenses
+
+  drift-sim-nightly:
+    name: Drift simulation (24 h, release)
+    if: github.event_name == 'schedule' || github.event_name == 'workflow_dispatch'
+    runs-on: macos-26
+    timeout-minutes: 300
+    steps:
+      - uses: actions/checkout@v7
+      - uses: dtolnay/rust-toolchain@1.95
+      - uses: Swatinem/rust-cache@v2
+        with:
+          key: drift-sim
+      - name: cargo test -p wye-core --release --test drift_sim -- --ignored
+        run: cargo test --locked -p wye-core --release --test drift_sim -- --ignored

@@ -39,3 +39,16 @@ AGENTS.md
 .claude/
 docs/
 experiments/
+
+# Release outputs and signing material (never commit keys or certificates)
+dist/
+*.p12
+*.p8
+*.key
+*.crt
+*.cer
+*.keychain
+*.keychain-db
+
+# Tauri CLI regenerates capability schemas from the plugin manifests.
+crates/wye-app/gen/

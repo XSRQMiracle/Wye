@@ -4,6 +4,12 @@
 //! Serialization contract: every enum is `#[serde(tag = "kind", rename_all =
 //! "snake_case")]`, durations are f64 milliseconds, `DeviceId` is a plain string.
 
+mod calibration;
+mod runtime;
+mod streams;
+#[cfg(test)]
+mod tests;
+
 use crate::align::{AlignPolicy, Mode};
 use serde::Serialize;
 use std::path::PathBuf;
@@ -41,6 +47,13 @@ pub enum EngineCommand {
     /// Calibrate every checked device in one session (reference first).
     CalibrateAll,
     CancelCalibration,
+    ConfirmCalibration,
+    SetLaunchAtLogin {
+        on: bool,
+    },
+    SetShowAdvanced {
+        on: bool,
+    },
     ClearCalibration {
         id: DeviceId,
     },
@@ -164,6 +177,8 @@ pub struct DeviceView {
     pub volume: Option<f32>,
     pub offset_ms: f32,
     pub calibrated: bool,
+    pub reported_latency_ms: f64,
+    pub calibrated_latency_ms: Option<f64>,
     pub needs_calibration: bool,
     /// after-timestamp latency > 500 ms (AirPlay, some TVs).
     pub high_latency: bool,
@@ -203,6 +218,7 @@ pub enum Notice {
     },
     /// The previous default device keeps playing, now mirrored by Wye.
     FormerDefaultMirrored {
+        device: DeviceId,
         name: String,
     },
     CannotMuteDefault {
@@ -226,6 +242,10 @@ pub enum Notice {
         step: u8,
         of: u8,
     },
+    CalibrationAwaitingStart {
+        device: DeviceId,
+        name: String,
+    },
     CalibrationDone {
         device: DeviceId,
         name: String,
@@ -240,12 +260,40 @@ pub enum Notice {
 }
 
 #[derive(Clone, Debug, PartialEq, Serialize)]
+pub struct Preferences {
+    pub alignment_clicks: bool,
+    pub language: String,
+    pub launch_at_login: bool,
+    pub high_quality: bool,
+    pub show_virtual: bool,
+    pub follow_system_volume: bool,
+    pub show_advanced: bool,
+    pub show_debug: bool,
+}
+impl From<&crate::settings::Settings> for Preferences {
+    fn from(s: &crate::settings::Settings) -> Self {
+        Self {
+            alignment_clicks: false,
+            language: s.language.clone(),
+            launch_at_login: s.launch_at_login,
+            high_quality: s.high_quality,
+            show_virtual: s.show_virtual,
+            follow_system_volume: s.follow_system_volume,
+            show_advanced: s.show_advanced,
+            show_debug: s.show_debug,
+        }
+    }
+}
+
+#[derive(Clone, Debug, PartialEq, Serialize)]
 pub struct EngineSnapshot {
     pub status: EngineStatus,
     pub devices: Vec<DeviceView>,
     pub notices: Vec<Notice>,
     pub policy: AlignPolicy,
     pub capture: Option<CaptureDebug>,
+    pub settings: Preferences,
+    pub calibrating: bool,
 }
 
 pub type SnapshotSink = Box<dyn Fn(EngineSnapshot) + Send + Sync + 'static>;
@@ -272,24 +320,40 @@ pub struct EngineOptions {
 }
 
 pub struct Engine {
-    _private: (),
+    tx: std::sync::mpsc::Sender<runtime::Message>,
+    snapshot: Arc<std::sync::RwLock<EngineSnapshot>>,
+    thread: Option<std::thread::JoinHandle<()>>,
 }
 
 impl Engine {
-    /// Spawns the control thread "wye-engine". `on_change` is called on that thread whenever the
-    /// snapshot changes (≤ 10 Hz; debug fields 4 Hz while debug is on).
     pub fn start(
-        _platform: Arc<dyn Platform>,
-        _opts: EngineOptions,
-        _on_change: SnapshotSink,
+        platform: Arc<dyn Platform>,
+        opts: EngineOptions,
+        on_change: SnapshotSink,
     ) -> Result<Engine, crate::Error> {
-        todo!("engine")
+        runtime::start(platform, opts, on_change)
     }
-    pub fn send(&self, _cmd: EngineCommand) {
-        todo!()
+
+    pub fn send(&self, cmd: EngineCommand) {
+        let _ = self.tx.send(runtime::Message::Command(cmd));
     }
+
     pub fn snapshot(&self) -> EngineSnapshot {
-        todo!()
+        self.snapshot
+            .read()
+            .unwrap_or_else(|e| e.into_inner())
+            .clone()
+    }
+}
+
+impl Drop for Engine {
+    fn drop(&mut self) {
+        self.send(EngineCommand::Shutdown);
+        if let Some(thread) = self.thread.take() {
+            if thread.thread().id() != std::thread::current().id() {
+                let _ = thread.join();
+            }
+        }
     }
 }
 

@@ -16,7 +16,9 @@ path = "src/main.rs"
 
 [dependencies]
 wye-platform = { workspace = true, features = ["serde"] }
-wye-core.workspace = true
+wye-core = { workspace = true, features = ["testing"] }
+ctrlc = { version = "3.5", features = ["termination"] }
+tempfile = "3"
 serde_json.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]

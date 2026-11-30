@@ -70,6 +70,17 @@ impl Platform for WinPlatform {
         }
     }
 
+    fn capture_follows_system_volume(&self) -> bool {
+        true
+    }
+
+    fn output_linear_gain(&self, id: &DeviceId) -> Option<f32> {
+        let _com = ComScope::enter().ok()?;
+        let en = enumerator().ok()?;
+        let device = get_device(&en, id).ok()?;
+        crate::devices::endpoint_gain(&device)
+    }
+
     fn output_devices(&self) -> Result<Vec<DeviceInfo>, PlatformError> {
         let _com = ComScope::enter()?;
         let en = enumerator()?;

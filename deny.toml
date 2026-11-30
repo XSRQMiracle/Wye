@@ -1,0 +1,50 @@
+# cargo-deny configuration; CI runs `cargo deny check licenses`.
+#
+# Wye is GPL-3.0-or-later. Every dependency must use a license compatible with
+# it; licenses that would constrain distribution (LGPL, GPL-2.0-only, AGPL, ...)
+# are deliberately not on the list.
+
+[graph]
+# Check the dependency graph of every platform Wye ships on (macOS and Windows),
+# whatever host runs the check.
+targets = [
+    "aarch64-apple-darwin",
+    "x86_64-apple-darwin",
+    "x86_64-pc-windows-msvc",
+]
+all-features = true
+
+[licenses]
+confidence-threshold = 0.93
+# The list is shared by all platforms and the GUI; not every license appears in
+# every dependency graph.
+unused-allowed-license = "allow"
+allow = [
+    "MIT",
+    "MIT-0",
+    "Apache-2.0",
+    "BSD-1-Clause",
+    "BSD-2-Clause",
+    "BSD-3-Clause",
+    "Zlib",
+    "0BSD",
+    "CC0-1.0",
+    "Unlicense",
+    "Unicode-3.0",
+    "MPL-2.0",
+    "BSL-1.0",
+    "ISC",
+]
+# Wye's own crates carry the project license.
+exceptions = [
+    { crate = "wye-platform", allow = ["GPL-3.0-or-later"] },
+    { crate = "wye-core", allow = ["GPL-3.0-or-later"] },
+    { crate = "wye-mac", allow = ["GPL-3.0-or-later"] },
+    { crate = "wye-win", allow = ["GPL-3.0-or-later"] },
+    { crate = "wye-cli", allow = ["GPL-3.0-or-later"] },
+    { crate = "wye-app", allow = ["GPL-3.0-or-later"] },
+]
+
+[licenses.private]
+# Workspace crates marked `publish = false` are skipped as well.
+ignore = true

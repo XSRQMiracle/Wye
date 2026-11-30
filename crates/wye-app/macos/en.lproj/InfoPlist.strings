@@ -1,0 +1,3 @@
+/* Localized permission prompts (English). */
+"NSAudioCaptureUsageDescription" = "Wye needs to record system audio so it can play what your computer is playing on the other devices you choose, in sync.";
+"NSMicrophoneUsageDescription" = "Wye uses the microphone only briefly when you click “Calibrate”, to measure each device’s sound latency.";
