@@ -490,6 +490,7 @@ dependencies = [
 name = "wye-cli"
 version = "0.1.0"
 dependencies = [
+ "serde_json",
  "wye-core",
  "wye-mac",
  "wye-platform",
